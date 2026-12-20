@@ -149,6 +149,22 @@ api.MapGet("/olts/{id}/health", (string id, bool? refresh, HuaweiGponService svc
 api.MapGet("/olts/{id}/traffic", (string id, HuaweiGponService svc, CancellationToken ct) =>
     svc.GetPortTrafficAsync(svc.GetOlt(id), ct));
 
+api.MapGet("/olts/{id}/health/history", (string id, string kind, string key, int? days, HuaweiGponService svc,
+    GponMonitor.History.HistoryStore h, ConfigStore cfg) =>
+{
+    var olt = svc.GetOlt(id);
+    if (kind is not ("board" or "sfp")) return Results.Json(new { error = "Nieznany rodzaj (board / sfp)." }, statusCode: 400);
+    var c = cfg.CurrentValue;
+    return Results.Json(new
+    {
+        enabled = c.Monitoring.TempHistoryEnabled,
+        intervalMinutes = c.Monitoring.TempHistoryMinutes,
+        warnC = c.Alarms.TempWarnC,
+        alarmC = c.Alarms.TempAlarmC,
+        points = h.GetTemperatures(olt.Id, kind, key, days ?? 7).Select(p => new { t = p.T, v = p.Temp }),
+    });
+});
+
 api.MapGet("/olts/{id}/ports", (string id, HuaweiGponService svc, CancellationToken ct) =>
     svc.GetPonPortsAsync(svc.GetOlt(id), ct));
 

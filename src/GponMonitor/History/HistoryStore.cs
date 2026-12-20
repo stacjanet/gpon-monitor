@@ -30,6 +30,10 @@ public sealed class HistoryStore
                 ts INTEGER NOT NULL, rx INTEGER NOT NULL,
                 PRIMARY KEY(olt, if_index, ont_id, ts)) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS ix_rx_olt_ts ON rx_samples(olt, ts);
+            CREATE TABLE IF NOT EXISTS temp_samples(
+                olt TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
+                ts INTEGER NOT NULL, temp INTEGER NOT NULL,
+                PRIMARY KEY(olt, kind, key, ts)) WITHOUT ROWID;
             """);
         // Kolumna mocy na OLT (od wersji 1.7.0) – dopisywana do istniejącej bazy.
         using (var ti = c.CreateCommand())
@@ -153,6 +157,51 @@ public sealed class HistoryStore
         return (DateTimeOffset.FromUnixTimeSeconds(latest).ToLocalTime(), list);
     }
 
+    /// <summary>Zapis temperatur: kind = "board" (klucz rama/slot) albo "sfp" (klucz ifIndex portu PON).</summary>
+    public void SaveTemperatures(string olt, DateTimeOffset at, IEnumerable<(string Kind, string Key, int Temp)> values)
+    {
+        var ts = at.ToUnixTimeSeconds();
+        try
+        {
+            lock (_writeLock)
+            {
+                using var c = Open();
+                using var tx = c.BeginTransaction();
+                using var cmd = c.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "INSERT OR REPLACE INTO temp_samples(olt, kind, key, ts, temp) VALUES($o, $k, $key, $t, $v)";
+                var po = cmd.Parameters.Add("$o", SqliteType.Text); var pk = cmd.Parameters.Add("$k", SqliteType.Text);
+                var pkey = cmd.Parameters.Add("$key", SqliteType.Text); var pt = cmd.Parameters.Add("$t", SqliteType.Integer);
+                var pv = cmd.Parameters.Add("$v", SqliteType.Integer);
+                foreach (var (kind, key, temp) in values)
+                {
+                    po.Value = olt; pk.Value = kind; pkey.Value = key; pt.Value = ts; pv.Value = temp;
+                    cmd.ExecuteNonQuery();
+                }
+                tx.Commit();
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("Historia temperatur {Olt}: zapis nieudany: {Msg}", olt, ex.Message);
+        }
+    }
+
+    public IReadOnlyList<(long T, int Temp)> GetTemperatures(string olt, string kind, string key, int days)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT ts, temp FROM temp_samples WHERE olt=$o AND kind=$k AND key=$key AND ts >= $from ORDER BY ts";
+        cmd.Parameters.AddWithValue("$o", olt);
+        cmd.Parameters.AddWithValue("$k", kind);
+        cmd.Parameters.AddWithValue("$key", key);
+        cmd.Parameters.AddWithValue("$from", DateTimeOffset.UtcNow.AddDays(-Math.Clamp(days, 1, 366)).ToUnixTimeSeconds());
+        using var r = cmd.ExecuteReader();
+        var list = new List<(long, int)>();
+        while (r.Read()) list.Add((r.GetInt64(0), r.GetInt32(1)));
+        return list;
+    }
+
     public void Cleanup()
     {
         var cutoff = DateTimeOffset.UtcNow.AddDays(-Math.Max(1, Mon.HistoryRetentionDays)).ToUnixTimeSeconds();
@@ -160,7 +209,7 @@ public sealed class HistoryStore
         {
             using var c = Open();
             using var cmd = c.CreateCommand();
-            cmd.CommandText = "DELETE FROM rx_samples WHERE ts < $c";
+            cmd.CommandText = "DELETE FROM rx_samples WHERE ts < $c; DELETE FROM temp_samples WHERE ts < $c";
             cmd.Parameters.AddWithValue("$c", cutoff);
             var n = cmd.ExecuteNonQuery();
             if (n > 0) _log.LogInformation("Historia: usunięto {Count} starych odczytów", n);
@@ -176,8 +225,13 @@ public sealed class HistoryCollector : BackgroundService
     private readonly HistoryStore _store;
     private readonly ILogger<HistoryCollector> _log;
 
-    public HistoryCollector(ConfigStore cfg, Huawei.RxPowerStore rx, HistoryStore store, ILogger<HistoryCollector> log)
+    private readonly Huawei.HuaweiGponService _svc;
+    private readonly Dictionary<string, DateTimeOffset> _lastTemp = new();
+
+    public HistoryCollector(ConfigStore cfg, Huawei.RxPowerStore rx, HistoryStore store, ILogger<HistoryCollector> log,
+        Huawei.HuaweiGponService svc)
     {
+        _svc = svc;
         _cfg = cfg;
         _rx = rx;
         _store = store;
@@ -193,21 +247,52 @@ public sealed class HistoryCollector : BackgroundService
             try
             {
                 var cfg = _cfg.CurrentValue;
-                if (cfg.Monitoring.HistoryEnabled)
+                if (cfg.Monitoring.TempHistoryEnabled)
                 {
-                    foreach (var olt in cfg.Olts) _rx.Get(olt); // startuje odczyt w tle, jeśli stary
+                    var every = TimeSpan.FromMinutes(Math.Clamp(cfg.Monitoring.TempHistoryMinutes, 1, 1440));
+                    foreach (var olt in cfg.Olts)
+                    {
+                        if (_lastTemp.TryGetValue(olt.Id, out var lt) && DateTimeOffset.Now - lt < every - TimeSpan.FromSeconds(30)) continue;
+                        _lastTemp[olt.Id] = DateTimeOffset.Now;
+                        _ = Task.Run(() => SaveTempsAsync(olt, stoppingToken), stoppingToken);
+                    }
+                }
+                if (cfg.Monitoring.HistoryEnabled || cfg.Monitoring.TempHistoryEnabled)
+                {
                     if (DateTimeOffset.Now - lastCleanup > TimeSpan.FromHours(24))
                     {
                         _store.Cleanup();
                         lastCleanup = DateTimeOffset.Now;
                     }
                 }
+                if (cfg.Monitoring.HistoryEnabled)
+                {
+                    foreach (var olt in cfg.Olts) _rx.Get(olt); // startuje odczyt w tle, jeśli stary
+                }
             }
             catch (Exception ex)
             {
                 _log.LogWarning("Zbieranie historii: {Msg}", ex.Message);
             }
-            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+            try { await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    /// <summary>Jeden odczyt stanu kart (współdzielony z alarmami temperatury przez cache) → zapis temperatur.</summary>
+    private async Task SaveTempsAsync(Config.OltConfig olt, CancellationToken ct)
+    {
+        try
+        {
+            var h = await _svc.GetOltHealthAsync(olt, false, ct);
+            var vals = h.Boards.Where(b => b.TemperatureC is not null).Select(b => ("board", $"{b.Frame}/{b.Slot}", b.TemperatureC!.Value))
+                .Concat(h.Optics.Where(o => o.TemperatureC is not null).Select(o => ("sfp", o.IfIndex.ToString(), o.TemperatureC!.Value)))
+                .ToList();
+            if (vals.Count > 0) _store.SaveTemperatures(olt.Id, DateTimeOffset.UtcNow, vals);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogInformation("Historia temperatur {Olt}: {Msg}", olt.Name, ex.Message);
         }
     }
 }

@@ -3,7 +3,7 @@
    Dane z OLT (/api) nigdy nie są zapisywane w pamięci podręcznej – zawsze idą na żywo. */
 "use strict";
 
-const VERSION = "1.10.0";
+const VERSION = "1.11.0";
 const CACHE = "gponmonitor-" + VERSION;
 const SHELL = [
   "./",

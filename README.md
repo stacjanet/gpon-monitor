@@ -39,7 +39,9 @@ Aplikacja ASP.NET Core 8 do podglądu pracy OLT Huawei MA5800 i MA5600(T) oraz p
   (HWMUSA-DEV-MIB `hwMusaSlotConfExtTable`, HUAWEI-DEVICE-MIB `hwSlotOperStatus`), moduły optyczne portów PON –
   temperatura, napięcie, moc Tx. Co `Alarms.HealthCheckSeconds` (300 s) sprawdzane w tle: alarm e-mail, gdy karta
   przekroczy `Alarms.TempAlarmC` (70°C, koniec 5°C niżej) albo przejdzie w stan awarii (`Alarms.BoardFaultAlarm`).
-  Kolor żółty od `Alarms.TempWarnC` (60°C).
+  Kolor żółty od `Alarms.TempWarnC` (60°C). Temperatury kart i modułów SFP zapisywane są do historii co
+  `Monitoring.TempHistoryMinutes` (5 min, `Monitoring.TempHistoryEnabled`); kliknięcie temperatury w „Stan OLT”
+  (albo maks. temperatury na karcie OLT na stronie głównej) pokazuje wykres z 24 h / 7 / 30 / 90 dni z progami.
 - **Wykres mocy w karcie ONT**: Rx na ONT i Rx na OLT (moc odbierana od klienta) na jednym wykresie, w dwóch kolorach.
   Rx na OLT jest czytany w tle zaraz po Rx ONT (`Monitoring.OltRxInHistory`, domyślnie włączone; `false` wyłącza
   drugi walk i zmniejsza obciążenie OLT).
@@ -163,7 +165,7 @@ Paczka `gponmonitor-linux-x64` jest samowystarczalna (nie trzeba instalować .NE
 (na systemie z sudo poprzedź je `sudo`).
 
 ```
-mkdir gponmonitor && tar xzf gponmonitor-1.10.0-linux-x64.tar.gz -C gponmonitor && cd gponmonitor
+mkdir gponmonitor && tar xzf gponmonitor-1.11.0-linux-x64.tar.gz -C gponmonitor && cd gponmonitor
 bash install.sh
 nano /opt/gponmonitor/devicesconfiguration.json        # OLT-y, community, hash hasła
 /opt/gponmonitor/GponMonitor --hash-password           # wynik wklej do Security.ActionPasswordHash

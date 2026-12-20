@@ -193,3 +193,11 @@ td.nowrap { white-space: nowrap; }
 .tr-hist { max-width: 900px; }
 .tr-card h4 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .tr-table .meter { width: 120px; }
+
+/* Historia temperatur */
+a.temp-link { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+a.temp-link:hover { color: var(--accent); }
+.stat.clickable { cursor: pointer; }
+.stat.clickable b { text-decoration: underline dotted; text-underline-offset: 3px; }
+#h-chart .hist { max-width: 900px; }
+.hist-chart.loading { padding: 20px 0; }

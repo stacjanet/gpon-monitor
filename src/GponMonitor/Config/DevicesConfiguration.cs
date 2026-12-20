@@ -78,6 +78,10 @@ public sealed class MonitoringConfig
     public int HistoryIntervalMinutes { get; set; } = 15;
     /// <summary>Zapisywać do historii także moc odbieraną na OLT od każdego ONT (drugi walk w tle).</summary>
     public bool OltRxInHistory { get; set; } = true;
+    /// <summary>Zapisywanie temperatur kart i modułów SFP do historii (wykres w „Stan OLT”).</summary>
+    public bool TempHistoryEnabled { get; set; } = true;
+    /// <summary>Co ile minut zapisywać temperatury (1 odczyt stanu kart na OLT).</summary>
+    public int TempHistoryMinutes { get; set; } = 5;
     /// <summary>Zakładka „Ruch PON”: co ile sekund czytać liczniki portów (tylko gdy zakładka jest otwarta).</summary>
     public int TrafficPollSeconds { get; set; } = 10;
     /// <summary>Przepustowość portu GPON w Mbit/s: w dół 2488 (2,5G), w górę 1244 (1,25G).</summary>

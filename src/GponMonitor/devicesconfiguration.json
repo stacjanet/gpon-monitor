@@ -50,7 +50,9 @@
     "OltRxLowDbm": -30.0,
     "TrafficPollSeconds": 10,
     "PonDownMbps": 2488,
-    "PonUpMbps": 1244
+    "PonUpMbps": 1244,
+    "TempHistoryEnabled": true,
+    "TempHistoryMinutes": 5
   },
   "Alarms": {
     "Enabled": true,

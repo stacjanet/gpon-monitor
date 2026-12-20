@@ -1,6 +1,6 @@
 "use strict";
 
-const APP_VERSION = "1.10.0";
+const APP_VERSION = "1.11.0";
 const settings = { ontCardRefreshSeconds: 30 };
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -103,6 +103,16 @@ async function renderHome() {
         el.className = tempClass(t, h);
         el.textContent = t == null ? "–" : t + "°C";
         if (faulty) el.insertAdjacentHTML("afterend", `<span style="color:var(--bad)">⚠ ${faulty} ${plural(faulty, "karta", "karty", "kart")} z awarią</span>`);
+        const hot = h.boards.filter(b => b.temperatureC === t)[0];
+        if (hot) {
+          const st = el.closest("[data-temp]");
+          st.classList.add("clickable");
+          st.title = "Wykres temperatury";
+          st.addEventListener("click", (ev) => {
+            ev.preventDefault(); ev.stopPropagation();
+            location.hash = `#/olt/${encodeURIComponent(o.id)}/health?board=${encodeURIComponent(hot.frame + "/" + hot.slot)}`;
+          });
+        }
       }).catch(() => { const el = $(`[data-card="${i}"] [data-temp] b`); if (el) el.textContent = "–"; });
     } catch (e) {
       if (stale(g)) return;
@@ -1243,7 +1253,35 @@ async function renderHealth(olt, tabs) {
   const g = viewGen;
   view.innerHTML = `${oltHeader(olt)}${tabs}
     <div class="toolbar"><button id="h-load">Odśwież z OLT</button><div class="summary" id="h-sum"></div></div>
+    <div id="h-chart"></div>
     <div id="h" class="loading">Odczyt stanu kart</div>`;
+  let chartSel = null, chartDays = 7;
+  const openChart = async (sel) => {
+    chartSel = sel;
+    const box = $("#h-chart");
+    if (!sel) { box.innerHTML = ""; return; }
+    box.innerHTML = `<div class="card tr-card"><h4>Temperatura: ${esc(sel.label)}</h4>
+      <div class="hist"><div class="hist-tools">${[1, 7, 30, 90].map(d =>
+        `<button data-d="${d}" class="${d === chartDays ? "on" : ""}">${d === 1 ? "24 h" : d + " dni"}</button>`).join("")}
+        <button class="icon" id="h-chart-close" title="Zamknij" style="margin-left:auto">✕</button></div>
+      <div class="hist-chart loading">Wczytywanie historii</div></div></div>`;
+    box.querySelectorAll(".hist-tools button[data-d]").forEach(b => b.addEventListener("click", () => { chartDays = +b.dataset.d; openChart(chartSel); }));
+    $("#h-chart-close").addEventListener("click", () => openChart(null));
+    try {
+      const r = await api(`/olts/${encodeURIComponent(olt.id)}/health/history?kind=${sel.kind}&key=${encodeURIComponent(sel.key)}&days=${chartDays}`);
+      if (stale(g) || chartSel !== sel) return;
+      const c = box.querySelector(".hist-chart");
+      c.className = "hist-chart";
+      if (!r.enabled) { c.innerHTML = `<div class="muted">Zapis temperatur jest wyłączony (Monitoring.TempHistoryEnabled).</div>`; return; }
+      if (r.points.length < 2) { c.innerHTML = `<div class="muted">Za mało odczytów. Temperatury zapisywane są co ${r.intervalMinutes} min – wykres pojawi się po kilku zapisach.</div>`; return; }
+      drawTempChart(c, r.points, chartDays, sel.kind === "board" ? r.warnC : null, sel.kind === "board" ? r.alarmC : null);
+    } catch (e) {
+      const c = box.querySelector(".hist-chart");
+      if (c && !stale(g)) { c.className = "hist-chart err"; c.textContent = e.message; }
+    }
+  };
+  const tempCell = (t, cls, kind, key, label) => t == null ? `<td class="num">${dash(null)}</td>` :
+    `<td class="num ${cls}"><a href="#" class="temp-link" data-kind="${kind}" data-key="${esc(key)}" data-label="${esc(label)}" title="Pokaż wykres">${t}°C</a></td>`;
   const load = async (refresh) => {
     try {
       const h = await api(`/olts/${encodeURIComponent(olt.id)}/health${refresh ? "?refresh=true" : ""}`);
@@ -1259,23 +1297,87 @@ async function renderHealth(olt, tabs) {
           ${h.boards.map(b => `<tr class="nohover">
             <td class="mono">${b.frame}/${b.slot}</td><td class="mono">${dash(b.name)}</td>
             <td>${b.status ? `<span class="pill ${b.faulty ? "offline" : "online"}">${esc(b.status)}</span>` : dash(null)}</td>
-            <td class="num ${tempClass(b.temperatureC, h)}">${b.temperatureC == null ? dash(null) : b.temperatureC + "°C"}</td>
+            ${tempCell(b.temperatureC, tempClass(b.temperatureC, h), "board", b.frame + "/" + b.slot, `karta ${b.frame}/${b.slot}${b.name ? " " + b.name : ""}`)}
             <td>${bar(b.cpuPercent)}</td><td>${bar(b.ramPercent)}</td></tr>`).join("")}
           </tbody></table>` : `<div class="empty">Brak danych o kartach.</div>`}
         <h2 class="sec" style="margin-top:20px">Moduły optyczne portów PON</h2>
         ${h.optics.length ? `<table class="small-table fit"><thead><tr><th>Port</th><th>Temperatura</th><th>Napięcie</th>
             <th>Moc Tx [dBm]</th></tr></thead><tbody>
           ${h.optics.map(o => `<tr class="nohover"><td class="mono">${esc(o.fsp)}</td>
-            <td class="num ${o.temperatureC != null && o.temperatureC >= 70 ? "lvl-low" : ""}">${o.temperatureC == null ? dash(null) : o.temperatureC + "°C"}</td>
+            ${tempCell(o.temperatureC, o.temperatureC != null && o.temperatureC >= 70 ? "lvl-low" : "", "sfp", String(o.ifIndex), `moduł SFP portu ${o.fsp}`)}
             <td class="num">${o.voltageV == null ? dash(null) : o.voltageV.toFixed(2) + " V"}</td>
             <td class="num">${o.txDbm == null ? dash(null) : o.txDbm.toFixed(2)}</td></tr>`).join("")}
           </tbody></table>` : `<div class="empty">Brak danych o modułach optycznych.</div>`}`;
+      el.querySelectorAll(".temp-link").forEach(a => a.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        openChart({ kind: a.dataset.kind, key: a.dataset.key, label: a.dataset.label });
+        $("#h-chart").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }));
+      const want = new URLSearchParams(location.hash.split("?")[1] || "").get("board");
+      if (want && !chartSel) {
+        const b = h.boards.find(x => `${x.frame}/${x.slot}` === want);
+        if (b) openChart({ kind: "board", key: want, label: `karta ${want}${b.name ? " " + b.name : ""}` });
+      }
     } catch (e) {
       if (!stale(g) && $("#h")) { $("#h").className = "err"; $("#h").textContent = e.message; }
     }
   };
   $("#h-load").addEventListener("click", () => load(true));
   await load(false);
+}
+
+function drawTempChart(box, points, days, warnC, alarmC) {
+  const W = 900, H = 240, L = 44, R = 60, T = 10, B = 26;
+  const t1 = Date.now() / 1000, t0 = t1 - days * 86400;
+  const vals = points.map(p => p.v);
+  const ths = [warnC && { v: warnC, label: `ostrzeżenie ${warnC}°C` }, alarmC > 0 && { v: alarmC, label: `alarm ${alarmC}°C` }].filter(Boolean);
+  let lo = Math.floor(Math.min(...vals) - 3), hi = Math.ceil(Math.max(...vals, ...ths.filter(t => t.v - Math.max(...vals) < 15).map(t => t.v)) + 3);
+  const step = hi - lo > 30 ? 10 : 5;
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const x = t => L + (t - t0) / (t1 - t0) * (W - L - R);
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  let grid = "";
+  for (let v = lo; v <= hi; v += step)
+    grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="g"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${v}°</text>`;
+  const fmtT = days <= 1 ? { hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "2-digit" };
+  let xt = "";
+  for (let i = 0; i <= 4; i++) {
+    const t = t0 + (t1 - t0) * i / 4;
+    xt += `<text x="${x(t)}" y="${H - 6}" class="ax" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${new Date(t * 1000).toLocaleString("pl-PL", fmtT)}</text>`;
+  }
+  const gaps = points.slice(1).map((p, i) => p.t - points[i].t).sort((a, b) => a - b);
+  const gapLimit = Math.max(1800, (gaps[Math.floor(gaps.length / 2)] || 300) * 3);
+  let d = "", prev = null;
+  points.forEach(p => { d += (prev === null || p.t - prev > gapLimit ? "M" : "L") + x(p.t).toFixed(1) + "," + y(p.v).toFixed(1); prev = p.t; });
+  let th = "";
+  ths.forEach(t => {
+    if (t.v < lo || t.v > hi) return;
+    th += `<line x1="${L}" x2="${W - R}" y1="${y(t.v)}" y2="${y(t.v)}" class="th"/><text x="${L + 4}" y="${y(t.v) - 4}" class="ax" text-anchor="start">${t.label}</text>`;
+  });
+  const last = points[points.length - 1];
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="rx-svg temp-svg" role="img" aria-label="Temperatura w czasie">
+      ${grid}${th}${xt}<g class="s-ont"><path d="${d}" class="ln"/></g>
+      <text x="${W - R + 6}" y="${y(last.v) + 4}" class="ax lbl">${last.v}°C</text>
+      <line class="cross" y1="${T}" y2="${H - B}" visibility="hidden"/><circle class="dot s-ont" r="4" visibility="hidden"/>
+      <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" class="hit"/>
+    </svg><div class="hist-tip" hidden></div>
+    <div class="muted hist-sum">teraz <b>${last.v}°C</b> · min <b>${Math.min(...vals)}°C</b> · max <b>${Math.max(...vals)}°C</b> · średnio <b>${(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1)}°C</b> · ${points.length} odczytów</div>`;
+  const svg = box.querySelector("svg"), tip = box.querySelector(".hist-tip"), cross = svg.querySelector(".cross"), dot = svg.querySelector(".dot");
+  svg.querySelector(".hit").addEventListener("mousemove", ev => {
+    const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+    const sp = pt.matrixTransform(svg.getScreenCTM().inverse());
+    const t = t0 + (sp.x - L) / (W - L - R) * (t1 - t0);
+    let best = points[0];
+    for (const p of points) if (Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+    cross.setAttribute("x1", x(best.t)); cross.setAttribute("x2", x(best.t)); cross.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", x(best.t)); dot.setAttribute("cy", y(best.v)); dot.setAttribute("visibility", "visible");
+    tip.hidden = false;
+    tip.innerHTML = `<b>${new Date(best.t * 1000).toLocaleString("pl-PL")}</b><br>${best.v}°C`;
+    const bx = box.getBoundingClientRect();
+    tip.style.left = Math.min(bx.width - 180, Math.max(0, ev.clientX - bx.left + 12)) + "px";
+    tip.style.top = "40px";
+  });
+  svg.querySelector(".hit").addEventListener("mouseleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
 }
 
 /* ------------------------------------------------------------ Alarmy (awarie masowe) */
