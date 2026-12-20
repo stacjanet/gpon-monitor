@@ -1,0 +1,90 @@
+{
+  "Olts": [
+    {
+      "Id": "olt1",
+      "Name": "OLT Centrum",
+      "Model": "MA5800",
+      "Host": "192.0.2.10",
+      "SnmpPort": 161,
+      "ReadCommunity": "public",
+      "WriteCommunity": "",
+      "TimeoutMs": 5000,
+      "Retries": 1,
+      "MaxRepetitions": 40,
+      "MaxConcurrentRequests": 2,
+      "Description": "MA5800-X7"
+    },
+    {
+      "Id": "olt2",
+      "Name": "OLT Północ",
+      "Model": "MA5600T",
+      "Host": "192.0.2.20",
+      "ReadCommunity": "public",
+      "WriteCommunity": "",
+      "TimeoutMs": 5000
+    }
+  ],
+  "Security": {
+    "ActionPasswordHash": "",
+    "MaxFailedAttempts": 5,
+    "LockoutMinutes": 10
+  },
+  "Monitoring": {
+    "OntListCacheSeconds": 60,
+    "MinListRefreshSeconds": 20,
+    "OntDetailsCacheSeconds": 15,
+    "OntCardRefreshSeconds": 30,
+    "UnusedCacheSeconds": 120,
+    "RxPowerInList": true,
+    "RxCacheMinutes": 15,
+    "RxWalkTimeoutMs": 20000,
+    "RxWalkMaxRepetitions": 10,
+    "HistoryEnabled": true,
+    "HistoryIntervalMinutes": 15,
+    "HistoryRetentionDays": 90,
+    "DropThresholdDb": 2.0,
+    "DropBaselineDays": 7,
+    "UnusedOntDays": 30,
+    "RxLowDbm": -27.0,
+    "RxHighDbm": -8.0,
+    "OltRxLowDbm": -30.0,
+    "TrafficPollSeconds": 10,
+    "PonDownMbps": 2488,
+    "PonUpMbps": 1244
+  },
+  "Alarms": {
+    "Enabled": true,
+    "CheckIntervalSeconds": 120,
+    "WindowMinutes": 10,
+    "MinOnts": 4,
+    "MinPercent": 50,
+    "ClearPercent": 80,
+    "OltUnreachableChecks": 3,
+    "IgnoreDownCauses": [
+      13
+    ],
+    "NotifyRecovery": true,
+    "BaseUrl": "",
+    "RetentionDays": 365,
+    "Smtp": {
+      "Host": "",
+      "Port": 587,
+      "Security": "StartTls",
+      "Username": "",
+      "Password": "",
+      "From": "gponmonitor@example.com",
+      "To": [
+        "noc@example.com"
+      ],
+      "SubjectPrefix": "[GPON]"
+    }
+  },
+  "Ui": {
+    "DesktopPaths": [
+      "/olt/*/unused",
+      "/olt/*/diag",
+      "/alarms"
+    ],
+    "DesktopWidth": 1200
+  }
+}

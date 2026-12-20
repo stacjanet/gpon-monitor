@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GPON Monitor – brak połączenia</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0f1419; color: #dbe3ea;
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%;
+      padding: 24px; text-align: center; gap: 12px; }
+    img { width: 96px; height: 96px; }
+    button { background: #1c252e; color: #dbe3ea; border: 1px solid #26313c; padding: 8px 16px; border-radius: 6px; font: inherit; }
+    p { color: #8394a3; max-width: 420px; margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="icons/icon-192.png" alt="">
+    <h1 style="font-size:20px;margin:0">Brak połączenia z GPON Monitor</h1>
+    <p>Telefon nie ma internetu albo serwer jest niedostępny. Dane z OLT są zawsze czytane na żywo, więc bez połączenia nie da się ich pokazać.</p>
+    <button onclick="location.reload()">Spróbuj ponownie</button>
+  </main>
+</body>
+</html>

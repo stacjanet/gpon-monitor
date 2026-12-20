@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" id="viewport" content="width=device-width, initial-scale=1">
+  <title>GPON Monitor – Huawei</title>
+  <link rel="stylesheet" href="style.css?v=1.10.0">
+  <!-- PWA: crossorigin=use-credentials, bo za apache z logowaniem (Basic Auth) manifest też wymaga hasła -->
+  <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+  <meta name="theme-color" content="#161d24">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="GPON Monitor">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <script>
+    /* Widok komputerowy na wybranych podstronach. Lista ścieżek pochodzi z devicesconfiguration.json
+       (sekcja Ui) – serwer wstawia ją w miejsce znaczników GPON_UI przy wysyłaniu tej strony. */
+    window.GPON_UI = /*GPON_UI*/{ "desktopPaths": [], "desktopWidth": 1200 }/*GPON_UI*/;
+    (function () {
+      function toRegex(p) {
+        p = String(p).trim();
+        if (p.charAt(0) === "#") p = p.slice(1);
+        if (p.charAt(0) !== "/") p = "/" + p;
+        var tail = false;
+        if (p.length > 1 && p.slice(-2) === "/*") { tail = true; p = p.slice(0, -2); }
+        var body = p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*\*/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\u0000/g, ".*");
+        return new RegExp("^" + body + (tail ? "(?:/.*)?" : "") + "/?$", "i");
+      }
+      var rules = (window.GPON_UI.desktopPaths || []).map(toRegex);
+      /* Ścieżka bieżącej podstrony: aplikacja używa adresów #/olt/..., więc liczy się część po #. */
+      window.gponCurrentPath = function () {
+        var h = location.hash.replace(/^#/, "").split("?")[0];
+        return h || location.pathname || "/";
+      };
+      window.gponIsDesktopPath = function (path) {
+        return rules.some(function (r) { return r.test(path) || r.test(location.pathname); });
+      };
+      window.applyViewport = function () {
+        var desktop = window.gponIsDesktopPath(window.gponCurrentPath());
+        var w = parseInt(window.GPON_UI.desktopWidth, 10) || 1200;
+        /* bez user-scalable=no i maximum-scale – zoom gestem działa zawsze */
+        var content = desktop ? "width=" + w : "width=device-width, initial-scale=1";
+        document.documentElement.classList.toggle("desktop-view", desktop);
+        var m = document.getElementById("viewport");
+        var was = m.getAttribute("content");
+        if (was === content) return;
+        if (document.readyState === "loading") { m.setAttribute("content", content); return; }
+        /* Zmiana podstrony bez przeładowania: przeglądarka zostawia poprzednie powiększenie.
+           Na chwilę wymuszamy skalę (cała strona na ekranie), potem zdejmujemy ograniczenie,
+           żeby zoom gestem działał normalnie. */
+        var s = desktop ? Math.min(1, (screen.width || window.innerWidth) / w) : 1;
+        s = Math.round(s * 1000) / 1000;
+        m.setAttribute("content", (desktop ? "width=" + w : "width=device-width") +
+          ", initial-scale=" + s + ", minimum-scale=" + s + ", maximum-scale=" + s);
+        setTimeout(function () { m.setAttribute("content", content); }, 300);
+      };
+      window.applyViewport();
+      window.addEventListener("hashchange", window.applyViewport);
+    })();
+  </script>
+</head>
+<body>
+  <header class="top">
+    <a href="#/" class="brand"><span class="dot"></span>GPON Monitor <small>Huawei MA5800 / MA5600T</small></a>
+    <nav id="crumbs"></nav>
+    <a href="#/alarms" id="nav-alarms" class="nav-alarms">Alarmy <span id="alarm-badge" class="badge" hidden></span></a>
+  </header>
+
+  <main id="view"></main>
+
+  <!-- Karta ONT -->
+  <aside id="drawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <div>
+        <div class="muted" id="d-sub"></div>
+        <h2 id="d-title">ONT</h2>
+      </div>
+      <button class="icon" id="d-close" title="Zamknij">✕</button>
+    </div>
+    <div class="drawer-tools">
+      <label class="switch"><input type="checkbox" id="d-auto" checked> <span id="d-auto-label">odświeżaj co 30 s</span></label>
+      <button id="d-refresh">Odśwież</button>
+      <button id="d-reset" class="danger">Restart ONT</button>
+      <button id="d-delete" class="danger">Usuń ONT</button>
+    </div>
+    <div id="d-body" class="drawer-body"></div>
+  </aside>
+  <div id="backdrop" class="backdrop" hidden></div>
+
+  <!-- Okno potwierdzenia z hasłem -->
+  <dialog id="confirm">
+    <form method="dialog" id="confirm-form">
+      <h3 id="c-title">Potwierdź</h3>
+      <div id="c-text"></div>
+      <label id="c-word-wrap" hidden><span>Wpisz <b>USUŃ</b>, aby potwierdzić</span>
+        <input id="c-word" autocomplete="off">
+      </label>
+      <label><span>Hasło do akcji</span>
+        <input type="password" id="c-pass" autocomplete="current-password" required>
+      </label>
+      <div class="c-err" id="c-err"></div>
+      <div class="c-actions">
+        <button value="cancel" type="button" id="c-cancel">Anuluj</button>
+        <button value="ok" class="danger" id="c-ok">Wykonaj</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="app.js?v=1.10.0"></script>
+</body>
+</html>

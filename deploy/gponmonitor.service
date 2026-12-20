@@ -1,0 +1,24 @@
+[Unit]
+Description=GPON Monitor (Huawei MA5800/MA5600T)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gponmonitor
+Group=gponmonitor
+WorkingDirectory=/opt/gponmonitor
+ExecStart=/opt/gponmonitor/GponMonitor
+# Adres zmienisz w /etc/systemd/system/gponmonitor.service.d/port.conf (Environment=URLS=...)
+Environment=URLS=http://0.0.0.0:5000
+Restart=always
+RestartSec=5
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=DOTNET_PRINT_TELEMETRY_MESSAGE=false
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/opt/gponmonitor/data/.bundle
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/opt/gponmonitor/logs /opt/gponmonitor/data
+
+[Install]
+WantedBy=multi-user.target
