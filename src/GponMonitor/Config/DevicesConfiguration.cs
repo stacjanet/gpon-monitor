@@ -157,10 +157,10 @@ public sealed class UiConfig
     /// <summary>
     /// Podstrony wyświetlane jak na komputerze (viewport o stałej szerokości), np. "/olt/*/diag", "/alarms".
     /// Ścieżka to część adresu po #. "*" = dowolny fragment jednego członu, "/*" na końcu = ta ścieżka i wszystko
-    /// pod nią, "**" = cokolwiek. Brak klucza = domyślna lista poniżej; pusta lista = wszędzie widok telefonu.
+    /// pod nią, "**" = cokolwiek. Brak klucza albo pusta lista = wszędzie widok telefonu.
     /// </summary>
     public string[]? DesktopPaths { get; set; }
-    public IReadOnlyList<string> EffectiveDesktopPaths => DesktopPaths ?? new[] { "/olt/*/unused", "/olt/*/diag", "/alarms" };
+    public IReadOnlyList<string> EffectiveDesktopPaths => DesktopPaths ?? Array.Empty<string>();
     /// <summary>Szerokość strony w trybie komputerowym (px).</summary>
     public int DesktopWidth { get; set; } = 1200;
 }

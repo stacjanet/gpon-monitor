@@ -201,3 +201,124 @@ a.temp-link:hover { color: var(--accent); }
 .stat.clickable b { text-decoration: underline dotted; text-underline-offset: 3px; }
 #h-chart .hist { max-width: 900px; }
 .hist-chart.loading { padding: 20px 0; }
+
+/* ------------------------------------------------------------ Telefon
+   Układ dla telefonu, także obróconego. Na komputerze i na podstronach z Ui.DesktopPaths (szerokość 1200)
+   nic się nie zmienia. Ten sam warunek jest w app.js (phoneQuery). */
+.phone-only { display: none; }
+.rx-svg .hit { touch-action: pan-y pinch-zoom; }
+
+@media (max-width: 800px), (pointer: coarse) and (max-height: 500px) and (max-width: 1100px) {
+  html { -webkit-text-size-adjust: 100%; }
+  .phone-only { display: revert; }
+
+  .top { height: 48px; padding: 0 12px; gap: 12px; }
+  .brand small { display: none; }
+  .brand:has(+ #crumbs a) { display: none; }
+  #crumbs { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  #crumbs:not(:has(a)) { visibility: hidden; }
+  #crumbs a { display: inline-block; padding: 12px 0; color: var(--accent); }
+  .nav-alarms { padding: 12px 0; }
+
+  main { padding: 12px 12px 40px; }
+  h1 { font-size: 17px; margin-bottom: 8px; }
+  h1 .muted { font-size: 13px; }
+
+  button, a.btn { min-height: 44px; }
+  a.btn { display: inline-flex; align-items: center; margin-left: 0; font-size: 14px; }
+  button.icon { min-width: 44px; }
+  input:not([type=checkbox]), select { min-height: 44px; font-size: 16px; min-width: 0; }
+  input[type=checkbox] { width: 20px; height: 20px; flex: none; margin: 0; }
+
+  .grid { grid-template-columns: 1fr; gap: 10px; }
+  .card { padding: 12px; }
+  .card .stats { flex-wrap: wrap; gap: 10px 18px; margin-top: 10px; }
+
+  /* Zakładki w jednym wierszu, przewijane w bok */
+  .tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; position: relative; margin: 0 -12px 12px; padding: 0 12px; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs a { flex: none; padding: 12px; margin-bottom: 0; }
+
+  /* Filtry po dwa w wierszu, wyszukiwarka i podsumowanie na całą szerokość */
+  .toolbar { gap: 8px; }
+  .toolbar input[type=search] { flex: 1 1 100%; min-width: 0; max-width: none; }
+  .toolbar > select, .toolbar > button { flex: 1 1 calc(50% - 4px); }
+  .toolbar > label { min-height: 44px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .summary { flex: 1 1 100%; margin-left: 0; gap: 4px 14px; flex-wrap: wrap; font-size: 13px; }
+
+  /* Tabele jako karty: jeden wiersz to jedna karta, podpisy dodaje labelCells() */
+  table.cards, table.ont-list { display: block; border: 0; background: none; min-width: 0; width: 100%; }
+  table.cards :is(thead, tbody), table.ont-list tbody { display: block; }
+  table.cards thead, table.ont-list thead { display: none; }
+  :is(table.cards, table.ont-list) tbody tr { display: grid; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+  :is(table.cards, table.ont-list) tbody tr.sel { background: #1a2b3b; }
+  :is(table.cards, table.ont-list) :is(td, td.num) { display: block; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere;
+    max-width: none; min-width: 0; text-align: left; }
+  table.cards tbody tr { grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  table.cards.c3 tbody tr { grid-template-columns: 1fr 1fr 1fr; }
+  table.cards td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font: 11px/1.4 system-ui, sans-serif; }
+  table.cards.c4 tbody tr { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  table.cards.diag td:nth-child(3) { grid-column: 1 / -1; order: -1; }
+  table.cards td.nowrap { grid-column: 1 / -1; display: flex; gap: 8px; }
+  table.cards td.nowrap > * { flex: 1; justify-content: center; }
+  table.cards td.desc { grid-column: 1 / -1; }
+  table.cards td:empty { display: none; }
+  table.cards .meter { width: 48px; }
+
+  /* Lista ONT: opis i moc, pod spodem port, SN i stan, a dla offline przyczyna i czas */
+  table.ont-list tbody tr { grid-template-columns: auto 1fr auto; gap: 2px 12px; align-items: baseline;
+    grid-template-areas: "desc desc rx" "fsp sn status"; content-visibility: auto; contain-intrinsic-size: auto 64px; }
+  table.ont-list tbody tr.offline, table.ont-list.by-time tbody tr { grid-template-areas: "desc desc rx" "fsp sn status" "cause cause cause" "time time time"; }
+  table.ont-list td { font-size: 13px; color: var(--muted); }
+  table.ont-list td:nth-child(1) { grid-area: fsp; white-space: nowrap; color: var(--text); }
+  table.ont-list td:nth-child(2) { grid-area: sn; }
+  table.ont-list td:nth-child(3) { grid-area: desc; font-size: 15px; font-weight: 500; color: var(--text); }
+  table.ont-list td:nth-child(4) { grid-area: status; }
+  table.ont-list td:nth-child(5) { grid-area: rx; font-size: 15px; white-space: nowrap; }
+  table.ont-list td:nth-child(5):not(.lvl-ok, .lvl-low, .lvl-high) { color: var(--muted); }
+  table.ont-list td.lvl-ok { color: var(--ok); }
+  table.ont-list td:is(.lvl-low, .lvl-high) { color: var(--warn); }
+  table.ont-list td:nth-child(6) { grid-area: cause; }
+  table.ont-list td:nth-child(7) { grid-area: time; }
+  table.ont-list:not(.by-time) tr:not(.offline) td:nth-child(n + 6) { display: none; }
+
+  /* Nieużywane ONT: pole wyboru w rogu karty, „zaznacz wszystkie” nad listą */
+  table.pick thead, table.pick thead tr, table.pick thead th:first-child { display: block; }
+  table.pick thead th { display: none; position: static; background: none; border: 0; padding: 0 12px; width: auto !important;
+    text-transform: none; font-size: 14px; letter-spacing: 0; }
+  table.pick thead label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+  table.pick tbody tr { grid-template-columns: 20px 1fr 1fr; }
+  table.pick tbody td:first-child { grid-row: span 4; }
+  table.pick td.desc { grid-column: 2 / -1; }
+
+  /* Ruch PON: port, a pod nim ruch w obie strony z zapełnieniem */
+  .tr-table td:first-child, .tr-table td:last-child { grid-column: 1 / -1; }
+  .tr-table td:first-child::before { display: none; }
+  #tr-chart, #h-chart { scroll-margin-top: 56px; }
+
+  /* Rejestracja ONT */
+  .reg h2 { font-size: 16px; overflow-wrap: anywhere; }
+  .reg-grid { grid-template-columns: 1fr; }
+  .reg-table input:not([type=checkbox]) { width: 100%; }
+  .reg-table td:first-child { grid-column: 1 / -1; }
+  .reg-steps { padding-left: 18px; }
+
+  /* Karta ONT na cały ekran */
+  .drawer { width: 100%; border-left: 0; }
+  .drawer-head { padding: 8px 4px 4px 12px; }
+  .drawer-head h2 { overflow-wrap: anywhere; }
+  .drawer-tools { flex-wrap: wrap; padding: 0 12px 10px; }
+  .drawer-tools .switch { flex: 1 1 100%; min-height: 36px; }
+  .drawer-tools button { flex: 1 1 0; padding: 6px 8px; white-space: nowrap; }
+  .drawer-body { padding: 12px 12px 32px; overscroll-behavior: contain; }
+  dl.kv { grid-template-columns: minmax(110px, 38%) 1fr; }
+  .power { gap: 6px; }
+  .power .card { padding: 8px 4px; }
+  .power b { font-size: 19px; }
+
+  .hist-tools button { flex: 1; font-size: 13px; padding: 3px 4px; }
+  dialog { padding: 16px; width: calc(100vw - 24px); max-width: none; }
+  .c-actions button { flex: 1; }
+  .toast { width: max-content; max-width: calc(100vw - 24px); }
+}

@@ -1,6 +1,6 @@
 "use strict";
 
-const APP_VERSION = "1.11.0";
+const APP_VERSION = "1.12.0";
 const settings = { ontCardRefreshSeconds: 30 };
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -36,6 +36,21 @@ function toast(msg, bad = false) {
   clearTimeout(toast._t);
   toast._t = setTimeout(() => (t.hidden = true), 5000);
 }
+
+/* Telefon – ten sam warunek co w style.css. */
+const phoneQuery = window.matchMedia("(max-width: 800px), (pointer: coarse) and (max-height: 500px) and (max-width: 1100px)");
+const isPhone = () => phoneQuery.matches;
+
+/* Na telefonie wiersze tabel .cards są kartami bez nagłówka, więc każda komórka dostaje podpis z nagłówka kolumny. */
+function labelCells(root) {
+  root.querySelectorAll("table.cards").forEach(t => {
+    const names = [...t.querySelectorAll("thead th")].map(h => h.querySelector("input") ? "" : h.textContent.trim());
+    t.querySelectorAll("tbody tr").forEach(tr => [...tr.cells].forEach((c, i) => { if (names[i]) c.dataset.label = names[i]; }));
+  });
+}
+
+/* Szerokość wykresu w jednostkach SVG. Na telefonie równa szerokości na ekranie, żeby napisy nie malały. */
+const chartWidth = (box, full) => isPhone() ? Math.max(280, Math.min(full, box.clientWidth || window.innerWidth - 32)) : full;
 
 function crumbs(parts) {
   $("#crumbs").innerHTML = parts.map(p => p.href ? `<a href="${p.href}">${esc(p.text)}</a>` : esc(p.text)).join(" › ");
@@ -126,6 +141,10 @@ async function renderHome() {
 
 const state = { oltId: null, onts: [], sort: { key: "fsp", dir: 1 }, filter: { q: "", status: "", port: "", rx: "" } };
 
+/* Sortowanie na telefonie, gdzie nie ma nagłówków kolumn do klikania. */
+const ONT_SORTS = [["fsp:1", "Sortuj: port i ID"], ["description:1", "Sortuj: opis A–Z"], ["rxPower:1", "Sortuj: najsłabsza moc Rx"],
+  ["lastDownTime:-1", "Sortuj: ostatnio rozłączone"]];
+
 function fspKey(fsp) {
   return fsp.split("/").map(n => n.padStart(3, "0")).join("/");
 }
@@ -149,6 +168,12 @@ async function renderOlt(id, tab) {
       <a href="#/olt/${encodeURIComponent(id)}/diag" class="${tab === "diag" ? "active" : ""}">Diagnostyka</a>
     </div>`;
 
+  // Na telefonie zakładki przewijają się w bok – pokaż od razu tę aktywną.
+  requestAnimationFrame(() => {
+    const bar = $(".tabs"), active = $(".tabs a.active");
+    if (bar && active) bar.scrollLeft = active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2;
+  });
+
   if (tab === "unused") return renderUnused(olt, tabs);
   if (tab === "autofind") return renderAutofind(olt, tabs);
   if (tab === "register") return renderRegister(olt, tabs.replace('href="#/olt/' + encodeURIComponent(id) + '/autofind" class=""', 'href="#/olt/' + encodeURIComponent(id) + '/autofind" class="active"'));
@@ -162,10 +187,11 @@ async function renderOlt(id, tab) {
   view.innerHTML = `<h1>${esc(olt.name)} <span class="muted" style="font-weight:400">${esc(olt.model)} · ${esc(olt.host)}</span></h1>
     ${tabs}
     <div class="toolbar">
-      <input type="search" id="q" placeholder="Szukaj: SN, opis, F/S/P, ONT ID…" value="${esc(state.filter.q)}" autofocus>
+      <input type="search" id="q" placeholder="Szukaj: SN, opis, F/S/P, ONT ID…" value="${esc(state.filter.q)}"${isPhone() ? "" : " autofocus"}>
       <select id="f-status"><option value="">Wszystkie stany</option><option value="online">online</option><option value="offline">offline</option></select>
       <select id="f-port"><option value="">Wszystkie porty</option></select>
       <select id="f-rx"><option value="">Każda moc Rx</option><option value="bad">Rx poza normą</option></select>
+      <select id="f-sort" class="phone-only" aria-label="Sortowanie">${ONT_SORTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
       <button id="reload">Odśwież z OLT</button>
       <div class="summary" id="summary"></div>
     </div>
@@ -175,6 +201,11 @@ async function renderOlt(id, tab) {
   $("#f-status").addEventListener("change", e => { state.filter.status = e.target.value; drawTable(); });
   $("#f-port").addEventListener("change", e => { state.filter.port = e.target.value; drawTable(); });
   $("#f-rx").addEventListener("change", e => { state.filter.rx = e.target.value; drawTable(); });
+  $("#f-sort").addEventListener("change", e => {
+    const [key, dir] = e.target.value.split(":");
+    state.sort = { key, dir: +dir };
+    drawTable();
+  });
   $("#reload").addEventListener("click", () => loadOnts(true));
   $("#f-status").value = state.filter.status;
   $("#f-rx").value = state.filter.rx;
@@ -248,8 +279,11 @@ function drawTable() {
 
   const { key, dir } = state.sort;
   const val = (o) => key === "fsp" ? fspKey(o.fsp) + "/" + String(o.ontId).padStart(4, "0")
-    : key === "rxPower" ? (o.rxPower ?? -999) : (o[key] ?? "");
+    : key === "rxPower" ? (o.rxPower ?? 999 * dir)   // bez odczytu zawsze na końcu
+    : (o[key] ?? "");
   rows.sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * dir);
+
+  $("#f-sort").value = `${key}:${dir}`;
 
   const on = state.onts.filter(o => o.status === "online").length;
   $("#summary").innerHTML = `<span>Wyświetlono <b>${rows.length}</b></span><span>Online <b class="lvl-ok">${on}</b></span>
@@ -260,11 +294,11 @@ function drawTable() {
   tbl.className = "";
   if (!rows.length) { tbl.innerHTML = `<div class="empty">Brak ONT spełniających kryteria</div>`; return; }
   const shown = rows.slice(0, 2000);
-  tbl.innerHTML = `<table><thead><tr>
+  tbl.innerHTML = `<table class="ont-list${key === "lastDownTime" ? " by-time" : ""}"><thead><tr>
       ${th("fsp", "F/S/P : ID")}${th("sn", "SN")}${th("description", "Opis")}${th("status", "Stan")}
       ${th("rxPower", "Rx [dBm]")}${th("lastDownCause", "Ostatnia przyczyna rozłączenia")}${th("lastDownTime", "Ostatnie rozłączenie")}
     </tr></thead><tbody>${shown.map(o => `
-      <tr data-if="${o.ifIndex}" data-id="${o.ontId}">
+      <tr data-if="${o.ifIndex}" data-id="${o.ontId}" class="${esc(o.status)}">
         <td class="mono">${esc(o.fsp)} : ${o.ontId}</td>
         <td class="mono">${dash(o.sn)}</td>
         <td class="desc">${dash(o.description)}</td>
@@ -294,6 +328,8 @@ const drawer = { olt: null, ifIndex: null, ontId: null, timer: null, data: null,
 function openOnt(oltId, ifIndex, ontId) {
   Object.assign(drawer, { olt: oltId, ifIndex, ontId, data: null });
   drawer.hist = createHistoryPanel(oltId, ifIndex, ontId);
+  // Osobny wpis w historii: przycisk „wstecz” w telefonie zamyka kartę zamiast wychodzić z listy.
+  if ($("#drawer").hidden) history.pushState({ ont: true }, "");
   $("#drawer").hidden = false;
   $("#backdrop").hidden = false;
   $("#d-title").textContent = "ONT " + ontId;
@@ -306,7 +342,14 @@ function openOnt(oltId, ifIndex, ontId) {
   scheduleOnt();
 }
 
+/* Zamknięcie przez użytkownika: cofa wpis dodany w openOnt, a kartę chowa popstate. */
 function closeOnt() {
+  if ($("#drawer").hidden) return;
+  if (history.state && history.state.ont) history.back();
+  else hideOnt();
+}
+
+function hideOnt() {
   clearInterval(drawer.timer);
   drawer.timer = null;
   $("#drawer").hidden = true;
@@ -390,7 +433,7 @@ function renderOnt(d, append = false) {
     </div>
     <div class="section">
       <h4>Porty ETH</h4>
-      ${d.ethPorts && d.ethPorts.length ? `<table class="small-table"><thead><tr>
+      ${d.ethPorts && d.ethPorts.length ? `<table class="small-table cards c3"><thead><tr>
           <th>Port</th><th>Link</th><th>Prędkość</th><th>Duplex</th><th>Typ</th><th>Admin</th><th>VLAN</th></tr></thead>
           <tbody>${d.ethPorts.map(p => `<tr>
             <td>ETH ${p.port}</td>
@@ -402,10 +445,16 @@ function renderOnt(d, append = false) {
     <div class="stamp">Odczyt: ${new Date(d.readAt).toLocaleTimeString("pl-PL")}</div>`;
   if (append) $("#d-body").insertAdjacentHTML("beforeend", html);
   else $("#d-body").innerHTML = html;
+  labelCells($("#d-body"));
   const slot = $("#d-hist-slot");
   if (slot && drawer.hist) slot.appendChild(drawer.hist);
 }
 
+window.addEventListener("popstate", () => {
+  // „Wstecz” przy otwartym oknie z hasłem ma je anulować; trwającej operacji nie przerywamy.
+  if ($("#confirm").open && !$("#c-ok").disabled) $("#c-cancel").click();
+  hideOnt();
+});
 $("#d-close").addEventListener("click", closeOnt);
 $("#backdrop").addEventListener("click", closeOnt);
 $("#d-auto").addEventListener("change", scheduleOnt);
@@ -479,6 +528,13 @@ function createHistoryPanel(oltId, ifIndex, ontId) {
   return el;
 }
 
+/* Odczyt wartości z wykresu myszą albo palcem. Po podniesieniu palca odczyt zostaje, żeby dało się go przeczytać. */
+function onChartPointer(hit, show, hide) {
+  hit.addEventListener("pointerdown", show);
+  hit.addEventListener("pointermove", show);
+  hit.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") hide(); });
+}
+
 /* Wykres mocy: Rx na ONT (odbiór u klienta) i Rx na OLT (odbiór od klienta) na jednej osi dBm.
    Kolory sprawdzone pod kątem daltonizmu na tle karty; dodatkowo legenda i podpisy przy końcach linii. */
 const RX_SERIES = [
@@ -487,7 +543,7 @@ const RX_SERIES = [
 ];
 
 function drawRxChart(box, points, rxLow, days, oltRxLow) {
-  const W = 500, H = 200, L = 44, R = 46, T = 10, B = 26;
+  const W = chartWidth(box, 500), H = 200, L = 44, R = 46, T = 10, B = 26;
   const t0 = Date.now() / 1000 - days * 86400, t1 = Date.now() / 1000;
   const series = RX_SERIES.map(s => ({ ...s, pts: points.filter(p => p[s.key] != null).map(p => ({ t: p.t, v: p[s.key] })) }))
     .filter(s => s.pts.length);
@@ -505,9 +561,10 @@ function drawRxChart(box, points, rxLow, days, oltRxLow) {
     grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="g"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${v}</text>`;
   const fmtT = days <= 1 ? { hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "2-digit" };
   let xt = "";
-  for (let i = 0; i <= 4; i++) {
-    const t = t0 + (t1 - t0) * i / 4;
-    xt += `<text x="${x(t)}" y="${H - 6}" class="ax" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${new Date(t * 1000).toLocaleString("pl-PL", fmtT)}</text>`;
+  const ticks = W < 320 ? 2 : 4;
+  for (let i = 0; i <= ticks; i++) {
+    const t = t0 + (t1 - t0) * i / ticks;
+    xt += `<text x="${x(t)}" y="${H - 6}" class="ax" text-anchor="${i === 0 ? "start" : i === ticks ? "end" : "middle"}">${new Date(t * 1000).toLocaleString("pl-PL", fmtT)}</text>`;
   }
   // Przerwa w linii, gdy brak odczytów wyraźnie dłużej niż zwykle (ONT offline, OLT nie odpowiadał).
   const gaps = points.slice(1).map((p, i) => p.t - points[i].t).sort((a, b) => a - b);
@@ -554,7 +611,7 @@ function drawRxChart(box, points, rxLow, days, oltRxLow) {
   const svg = box.querySelector("svg"), tip = box.querySelector(".hist-tip");
   const cross = svg.querySelector(".cross");
   const dots = series.map(s => svg.querySelector(`.dot.${s.cls}`));
-  svg.querySelector(".hit").addEventListener("mousemove", ev => {
+  onChartPointer(svg.querySelector(".hit"), ev => {
     const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
     const sp = pt.matrixTransform(svg.getScreenCTM().inverse());
     const t = t0 + (sp.x - L) / (W - L - R) * (t1 - t0);
@@ -571,8 +628,7 @@ function drawRxChart(box, points, rxLow, days, oltRxLow) {
       `<br><span class="muted">${new Date(best.t * 1000).toLocaleString("pl-PL")}</span>`;
     const bw = box.clientWidth, px = x(best.t) / W * bw;
     tip.style.left = Math.min(Math.max(px - 85, 0), bw - 175) + "px";
-  });
-  svg.querySelector(".hit").addEventListener("mouseleave", () => {
+  }, () => {
     tip.hidden = true; cross.setAttribute("visibility", "hidden"); dots.forEach(d => d.setAttribute("visibility", "hidden"));
   });
 }
@@ -604,7 +660,7 @@ async function renderDrops(olt, tabs) {
       if (!r.enabled) { el.innerHTML = `<div class="empty">Historia wyłączona (Monitoring.HistoryEnabled).</div>`; return; }
       if (!r.latestAt) { el.innerHTML = `<div class="empty">Historia jeszcze się zbiera. Pierwszy zapis pojawi się po zakończeniu odczytu mocy w tle.</div>`; return; }
       if (!r.items.length) { el.innerHTML = `<div class="empty">Żaden ONT nie stracił ${r.threshold} dB lub więcej względem średniej z ${r.baselineDays} dni.</div>`; return; }
-      el.innerHTML = `<table><thead><tr><th>F/S/P : ID</th><th>SN</th><th>Opis</th><th>Stan</th>
+      el.innerHTML = `<table class="cards"><thead><tr><th>F/S/P : ID</th><th>SN</th><th>Opis</th><th>Stan</th>
         <th>Średnia [dBm]</th><th>Teraz [dBm]</th><th>Spadek [dB]</th><th>Odczytów</th></tr></thead><tbody>
         ${r.items.map(i => `<tr data-if="${i.ifIndex}" data-id="${i.ontId}">
           <td class="mono">${esc(i.fsp)} : ${i.ontId}</td><td class="mono">${dash(i.sn)}</td><td class="desc">${dash(i.description)}</td>
@@ -612,6 +668,7 @@ async function renderDrops(olt, tabs) {
           <td class="num">${i.baseline.toFixed(2)}</td><td class="num lvl-low">${i.current.toFixed(2)}</td>
           <td class="num lvl-low">−${i.drop.toFixed(2)}</td><td class="num">${i.samples}</td></tr>`).join("")}
         </tbody></table>`;
+      labelCells(el);
       el.querySelectorAll("tbody tr").forEach(tr => tr.addEventListener("click", () => openOnt(olt.id, tr.dataset.if, tr.dataset.id)));
     } catch (e) {
       if (!stale(g) && $("#dr")) { $("#dr").className = "err"; $("#dr").textContent = e.message; }
@@ -649,7 +706,7 @@ async function renderTraffic(olt, tabs) {
     const el = $("#tr-table");
     el.className = "";
     el.innerHTML = (r.note ? `<div class="warnbox">${esc(r.note)}</div>` : "") +
-      `<table class="fit tr-table"><thead><tr><th>Port</th><th>W dół (do ONT)</th><th>Zapełnienie 2,5G</th><th>W górę (od ONT)</th><th>Zapełnienie 1,25G</th><th>Ostatnia godzina (w dół)</th></tr></thead>
+      `<table class="fit tr-table cards"><thead><tr><th>Port</th><th>W dół (do ONT)</th><th>Zapełnienie 2,5G</th><th>W górę (od ONT)</th><th>Zapełnienie 1,25G</th><th>Ostatnia godzina (w dół)</th></tr></thead>
       <tbody>${ports.map(p => {
         const h = hist.get(p.ifIndex) || [];
         const peak = h.reduce((m, x) => Math.max(m, x.down ?? 0), 0);
@@ -660,7 +717,10 @@ async function renderTraffic(olt, tabs) {
           <td>${spark(h)} <span class="muted num">max ${fmtMbps(h.length ? peak : null)}</span></td></tr>`;
       }).join("")}</tbody></table>
       <div class="muted" style="margin-top:6px;font-size:12px">Kliknij port, żeby zobaczyć wykres na żywo. Dane zbierane tylko, gdy ta zakładka jest otwarta.</div>`;
+    labelCells(el);
     el.querySelectorAll("tbody tr").forEach(tr => tr.addEventListener("click", () => {
+      // Na telefonie wykres jest nad listą portów, więc po wybraniu portu trzeba do niego przewinąć.
+      setTimeout(() => { if (selected !== null && isPhone()) $("#tr-chart").scrollIntoView({ behavior: "smooth", block: "start" }); });
       selected = selected === +tr.dataset.if ? null : +tr.dataset.if; draw();
     }));
     const box = $("#tr-chart");
@@ -712,7 +772,7 @@ function niceStep(max) {
 
 function drawTrafficChart(box, pts, capacity) {
   if (pts.length < 2) { box.innerHTML = `<div class="loading">Zbieranie odczytów do wykresu</div>`; return; }
-  const W = 900, H = 260, L = 64, R = 60, T = 10, B = 26;
+  const W = chartWidth(box, 900), H = W < 500 ? 200 : 260, L = 64, R = 60, T = 10, B = 26;
   const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
   const series = [{ key: "down", cls: "s-ont", name: "W dół", long: "do ONT" }, { key: "up", cls: "s-olt", name: "W górę", long: "od ONT" }];
   const max = Math.max(1, ...pts.flatMap(p => [p.down ?? 0, p.up ?? 0]));
@@ -723,9 +783,10 @@ function drawTrafficChart(box, pts, capacity) {
   for (let v = 0; v <= hi + 1e-9; v += step)
     grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="g"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${v === 0 ? "0" : fmtMbps(v).replace(" Mbit/s", "M").replace(" Gbit/s", "G")}</text>`;
   let xt = "";
-  for (let i = 0; i <= 3; i++) {
-    const t = t0 + (t1 - t0) * i / 3;
-    xt += `<text x="${x(t)}" y="${H - 6}" class="ax" text-anchor="${i === 0 ? "start" : i === 3 ? "end" : "middle"}">${new Date(t * 1000).toLocaleTimeString("pl-PL")}</text>`;
+  const ticks = W < 500 ? 2 : 3;
+  for (let i = 0; i <= ticks; i++) {
+    const t = t0 + (t1 - t0) * i / ticks;
+    xt += `<text x="${x(t)}" y="${H - 6}" class="ax" text-anchor="${i === 0 ? "start" : i === ticks ? "end" : "middle"}">${new Date(t * 1000).toLocaleTimeString("pl-PL")}</text>`;
   }
   const lines = series.map(s => {
     const d = pts.filter(p => p[s.key] != null).map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p[s.key]).toFixed(1)}`).join("");
@@ -748,7 +809,7 @@ function drawTrafficChart(box, pts, capacity) {
       w górę teraz <b>${fmtMbps(lastP.up)}</b> · ${pts.length} odczytów</div>`;
   const svg = box.querySelector("svg"), tip = box.querySelector(".hist-tip"), cross = svg.querySelector(".cross");
   const dots = series.map(s => svg.querySelector(`.dot.${s.cls}`));
-  svg.querySelector(".hit").addEventListener("mousemove", ev => {
+  onChartPointer(svg.querySelector(".hit"), ev => {
     const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
     const sp = pt.matrixTransform(svg.getScreenCTM().inverse());
     const t = t0 + (sp.x - L) / (W - L - R) * (t1 - t0);
@@ -764,8 +825,7 @@ function drawTrafficChart(box, pts, capacity) {
     const bx = box.getBoundingClientRect();
     tip.style.left = Math.min(bx.width - 180, Math.max(0, ev.clientX - bx.left + 12)) + "px";
     tip.style.top = "30px";
-  });
-  svg.querySelector(".hit").addEventListener("mouseleave", () => {
+  }, () => {
     tip.hidden = true; cross.setAttribute("visibility", "hidden"); dots.forEach(d => d.setAttribute("visibility", "hidden"));
   });
 }
@@ -860,7 +920,7 @@ async function renderRegister(olt, tabs) {
     const box = $("#rg-sp");
     if (!sps.length) { box.className = "muted"; box.textContent = "Wzór nie ma service-portów."; return; }
     box.className = "";
-    box.innerHTML = `<table class="small-table fit reg-table"><thead><tr>
+    box.innerHTML = `<table class="small-table fit reg-table cards"><thead><tr>
         <th></th><th>VLAN</th><th>User VLAN</th><th>Gemport</th><th>Tryb</th><th>Upload (inbound)</th><th>Download (outbound)</th><th>Opis wzoru</th>
       </tr></thead><tbody>${sps.map((p, i) => `<tr>
         <td><input type="checkbox" class="sp-on" data-i="${i}" checked></td>
@@ -872,18 +932,20 @@ async function renderRegister(olt, tabs) {
         <td><input class="sp-out" list="rg-tables" data-i="${i}" value="${esc(p.outboundTable || "")}" placeholder="${p.txTrafficIndex != null ? "indeks " + p.txTrafficIndex : ""}"></td>
         <td class="muted">${dash(p.desc)}</td>
       </tr>`).join("")}</tbody></table>`;
+    labelCells(box);
   };
   const drawIp = () => {
     const box = $("#rg-ip");
     if (!ips.length) { box.className = "muted"; box.textContent = "Wzór nie ma ustawionego adresu IP ONT – nic nie zostanie ustawione."; return; }
     box.className = "";
-    box.innerHTML = `<table class="small-table fit reg-table"><thead><tr><th></th><th>Tryb</th><th>VLAN</th><th>Priorytet</th></tr></thead><tbody>
+    box.innerHTML = `<table class="small-table fit reg-table cards"><thead><tr><th></th><th>Tryb</th><th>VLAN</th><th>Priorytet</th></tr></thead><tbody>
       ${ips.map((p, i) => `<tr>
         <td><input type="checkbox" class="ip-on" data-i="${i}" checked></td>
         <td>${esc(IP_MODES[p.mode] || p.mode)}</td>
         <td><input type="number" class="ip-vlan" data-i="${i}" value="${p.vlan ?? ""}" min="1" max="4094"></td>
         <td><input type="number" class="ip-pri" data-i="${i}" value="${p.priority ?? ""}" min="0" max="7"></td>
       </tr>`).join("")}</tbody></table>`;
+    labelCells(box);
   };
 
   $("#rg-tpl").addEventListener("change", async (e) => {
@@ -1048,8 +1110,8 @@ function drawUnused(olt, r) {
   $("#u-sum").innerHTML = `<span>Znaleziono <b>${r.items.length}</b></span>`;
   if (!r.items.length) { el.innerHTML = `<div class="empty">Brak ONT offline dłużej niż ${r.days} dni</div>`; return; }
   el.innerHTML = `${r.servicePortsError ? `<div class="warnbox">Nie udało się odczytać service-portów: ${esc(r.servicePortsError)}</div>` : ""}
-    <table><thead><tr>
-      <th style="width:30px"><input type="checkbox" id="u-all"></th>
+    <table class="cards pick"><thead><tr>
+      <th style="width:30px"><label><input type="checkbox" id="u-all"><span class="phone-only">Zaznacz wszystkie</span></label></th>
       <th>F/S/P : ID</th><th>SN</th><th>Opis</th><th>Ostatnie rozłączenie</th><th>Dni offline</th><th>Przyczyna</th><th>Service-porty</th>
     </tr></thead><tbody>${r.items.map((it, i) => {
       const u = it.ont;
@@ -1065,6 +1127,7 @@ function drawUnused(olt, r) {
       </tr>`;
     }).join("")}</tbody></table>`;
 
+  labelCells(el);
   const chks = [...el.querySelectorAll(".u-chk")];
   const btn = $("#u-del");
   const update = () => {
@@ -1165,7 +1228,7 @@ function drawAutofind(olt, r, port) {
     el.innerHTML = warn + `<div class="empty">Brak nowych ONT ${port ? "na tym porcie" : "na OLT"}.</div>`;
     return;
   }
-  el.innerHTML = warn + `<table><thead><tr>
+  el.innerHTML = warn + `<table class="cards"><thead><tr>
       <th>Port</th><th>SN</th><th>SN (hex)</th><th>Model</th><th>Wersja HW</th><th>Oprogramowanie</th><th>Hasło</th><th>Wykryty</th><th></th>
     </tr></thead><tbody>${r.items.map((a, i) => `<tr>
       <td class="mono">${esc(a.fsp)}</td>
@@ -1179,6 +1242,7 @@ function drawAutofind(olt, r, port) {
       <td class="nowrap"><button class="af-copy" data-i="${i}">Kopiuj SN</button>
         ${olt.actionsEnabled && a.snHex ? `<a class="btn primary" href="#/olt/${encodeURIComponent(olt.id)}/register?if=${a.ifIndex}&sn=${encodeURIComponent(a.snHex)}&model=${encodeURIComponent(a.model || "")}">Zarejestruj</a>` : ""}</td>
     </tr>`).join("")}</tbody></table>`;
+  labelCells(el);
   el.querySelectorAll(".af-copy").forEach(b => b.addEventListener("click", async (e) => {
     e.stopPropagation();
     const sn = r.items[+b.dataset.i].sn || "";
@@ -1216,7 +1280,7 @@ async function renderDiag(olt, tabs) {
           <div class="card muted">TimeoutMs: <b>${st.timeoutMs}</b> · Retries: <b>${st.retries}</b><br>
             MaxRepetitions: <b>${st.maxRepetitions}</b> · MaxConcurrentRequests: <b>${st.maxConcurrentRequests}</b></div>
         </div>
-        ${ops.length ? `<table><thead><tr><th>Czas</th><th>Typ</th><th>Co</th><th>Wiersze</th><th>PDU</th>
+        ${ops.length ? `<table class="cards c3 diag"><thead><tr><th>Czas</th><th>Typ</th><th>Co</th><th>Wiersze</th><th>PDU</th>
           <th>Czas [ms]</th><th>Najwolniejsze PDU</th><th>Kolejka [ms]</th><th>Błąd</th></tr></thead><tbody>
           ${ops.map(o => `<tr${o.kind === "RAZEM" ? ' style="font-weight:600"' : ""}>
             <td class="mono">${new Date(o.at).toLocaleTimeString("pl-PL")}</td><td>${esc(o.kind)}</td>
@@ -1224,6 +1288,7 @@ async function renderDiag(olt, tabs) {
             <td class="num ${o.ms >= 5000 ? "lvl-low" : ""}">${o.ms}</td><td class="num">${o.slowestPduMs || ""}</td>
             <td class="num">${o.queueMs || ""}</td><td class="desc" style="color:var(--bad)">${esc(o.error || "")}</td>
           </tr>`).join("")}</tbody></table>` : `<div class="empty">Brak zapytań od uruchomienia aplikacji. Otwórz listę ONT.</div>`}`;
+      labelCells(el);
     } catch (e) {
       if (!stale(g) && $("#dg")) { $("#dg").className = "err"; $("#dg").textContent = e.message; }
     }
@@ -1292,7 +1357,7 @@ async function renderHealth(olt, tabs) {
       el.innerHTML = `
         ${h.note ? `<div class="warnbox">${esc(h.note)}</div>` : ""}
         <h2 class="sec">Karty</h2>
-        ${h.boards.length ? `<table class="small-table fit"><thead><tr><th>Slot</th><th>Karta</th><th>Stan</th>
+        ${h.boards.length ? `<table class="small-table fit cards c3"><thead><tr><th>Slot</th><th>Karta</th><th>Stan</th>
             <th>Temperatura</th><th>CPU</th><th>Pamięć</th></tr></thead><tbody>
           ${h.boards.map(b => `<tr class="nohover">
             <td class="mono">${b.frame}/${b.slot}</td><td class="mono">${dash(b.name)}</td>
@@ -1301,13 +1366,14 @@ async function renderHealth(olt, tabs) {
             <td>${bar(b.cpuPercent)}</td><td>${bar(b.ramPercent)}</td></tr>`).join("")}
           </tbody></table>` : `<div class="empty">Brak danych o kartach.</div>`}
         <h2 class="sec" style="margin-top:20px">Moduły optyczne portów PON</h2>
-        ${h.optics.length ? `<table class="small-table fit"><thead><tr><th>Port</th><th>Temperatura</th><th>Napięcie</th>
+        ${h.optics.length ? `<table class="small-table fit cards c4"><thead><tr><th>Port</th><th>Temperatura</th><th>Napięcie</th>
             <th>Moc Tx [dBm]</th></tr></thead><tbody>
           ${h.optics.map(o => `<tr class="nohover"><td class="mono">${esc(o.fsp)}</td>
             ${tempCell(o.temperatureC, o.temperatureC != null && o.temperatureC >= 70 ? "lvl-low" : "", "sfp", String(o.ifIndex), `moduł SFP portu ${o.fsp}`)}
             <td class="num">${o.voltageV == null ? dash(null) : o.voltageV.toFixed(2) + " V"}</td>
             <td class="num">${o.txDbm == null ? dash(null) : o.txDbm.toFixed(2)}</td></tr>`).join("")}
           </tbody></table>` : `<div class="empty">Brak danych o modułach optycznych.</div>`}`;
+      labelCells(el);
       el.querySelectorAll(".temp-link").forEach(a => a.addEventListener("click", (ev) => {
         ev.preventDefault();
         openChart({ kind: a.dataset.kind, key: a.dataset.key, label: a.dataset.label });
@@ -1327,7 +1393,7 @@ async function renderHealth(olt, tabs) {
 }
 
 function drawTempChart(box, points, days, warnC, alarmC) {
-  const W = 900, H = 240, L = 44, R = 60, T = 10, B = 26;
+  const W = chartWidth(box, 900), H = W < 500 ? 200 : 240, L = 44, R = 60, T = 10, B = 26;
   const t1 = Date.now() / 1000, t0 = t1 - days * 86400;
   const vals = points.map(p => p.v);
   const ths = [warnC && { v: warnC, label: `ostrzeżenie ${warnC}°C` }, alarmC > 0 && { v: alarmC, label: `alarm ${alarmC}°C` }].filter(Boolean);
@@ -1341,9 +1407,10 @@ function drawTempChart(box, points, days, warnC, alarmC) {
     grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="g"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${v}°</text>`;
   const fmtT = days <= 1 ? { hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "2-digit" };
   let xt = "";
-  for (let i = 0; i <= 4; i++) {
-    const t = t0 + (t1 - t0) * i / 4;
-    xt += `<text x="${x(t)}" y="${H - 6}" class="ax" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${new Date(t * 1000).toLocaleString("pl-PL", fmtT)}</text>`;
+  const ticks = W < 320 ? 2 : 4;
+  for (let i = 0; i <= ticks; i++) {
+    const t = t0 + (t1 - t0) * i / ticks;
+    xt += `<text x="${x(t)}" y="${H - 6}" class="ax" text-anchor="${i === 0 ? "start" : i === ticks ? "end" : "middle"}">${new Date(t * 1000).toLocaleString("pl-PL", fmtT)}</text>`;
   }
   const gaps = points.slice(1).map((p, i) => p.t - points[i].t).sort((a, b) => a - b);
   const gapLimit = Math.max(1800, (gaps[Math.floor(gaps.length / 2)] || 300) * 3);
@@ -1363,7 +1430,7 @@ function drawTempChart(box, points, days, warnC, alarmC) {
     </svg><div class="hist-tip" hidden></div>
     <div class="muted hist-sum">teraz <b>${last.v}°C</b> · min <b>${Math.min(...vals)}°C</b> · max <b>${Math.max(...vals)}°C</b> · średnio <b>${(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1)}°C</b> · ${points.length} odczytów</div>`;
   const svg = box.querySelector("svg"), tip = box.querySelector(".hist-tip"), cross = svg.querySelector(".cross"), dot = svg.querySelector(".dot");
-  svg.querySelector(".hit").addEventListener("mousemove", ev => {
+  onChartPointer(svg.querySelector(".hit"), ev => {
     const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
     const sp = pt.matrixTransform(svg.getScreenCTM().inverse());
     const t = t0 + (sp.x - L) / (W - L - R) * (t1 - t0);
@@ -1376,8 +1443,7 @@ function drawTempChart(box, points, days, warnC, alarmC) {
     const bx = box.getBoundingClientRect();
     tip.style.left = Math.min(bx.width - 180, Math.max(0, ev.clientX - bx.left + 12)) + "px";
     tip.style.top = "40px";
-  });
-  svg.querySelector(".hit").addEventListener("mouseleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
+  }, () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
 }
 
 /* ------------------------------------------------------------ Alarmy (awarie masowe) */
@@ -1418,7 +1484,7 @@ const isPortAlarm = (a) => a.kind === "port";
 function alarmOntTable(a) {
   if (!a.onts || !a.onts.length) return "";
   return `<details><summary>Lista ONT (${a.onts.length})</summary>
-    <table class="small-table"><thead><tr><th>ID</th><th>SN</th><th>Opis</th><th>Przyczyna</th><th>Stan</th></tr></thead><tbody>
+    <table class="small-table cards"><thead><tr><th>ID</th><th>SN</th><th>Opis</th><th>Przyczyna</th><th>Stan</th></tr></thead><tbody>
     ${a.onts.map(o => `<tr data-olt="${esc(a.olt)}" data-if="${a.ifIndex}" data-id="${o.ontId}">
       <td class="mono">${o.ontId}</td><td class="mono">${dash(o.sn)}</td><td class="desc">${dash(o.description)}</td>
       <td>${dash(o.cause)}</td><td><span class="pill ${o.back ? "online" : "offline"}">${o.back ? "wrócił" : "offline"}</span></td></tr>`).join("")}
@@ -1472,7 +1538,7 @@ async function renderAlarms() {
           ${[7, 30, 90, 365].map(d => `<option value="${d}" ${+days === d ? "selected" : ""}>${d} dni</option>`).join("")}
         </select></label>
       </div>
-      ${r.history.length ? `<table><thead><tr><th>Początek</th><th>Koniec</th><th>Czas</th><th>OLT</th><th>Port</th>
+      ${r.history.length ? `<table class="cards"><thead><tr><th>Początek</th><th>Koniec</th><th>Czas</th><th>OLT</th><th>Port</th>
           <th>Max offline</th><th>ONT portu</th><th>E-mail</th></tr></thead><tbody>
           ${r.history.map(a => `<tr data-alarm="${a.id}">
             <td class="mono">${esc(a.started)}</td><td class="mono">${esc(a.ended)}</td><td>${esc(a.duration)}</td>
@@ -1481,13 +1547,14 @@ async function renderAlarms() {
             <td class="desc muted">${dash(a.mail)}</td></tr>`).join("")}
         </tbody></table>` : `<div class="empty">Brak zakończonych awarii w wybranym okresie.</div>`}
       <h2 class="sec" style="margin-top:20px">Stan sprawdzania OLT</h2>
-      <table><thead><tr><th>OLT</th><th>Monitoring</th><th>Ostatnie sprawdzenie</th><th>Czas</th><th>ONT online</th><th>Błąd</th></tr></thead><tbody>
+      <table class="cards"><thead><tr><th>OLT</th><th>Monitoring</th><th>Ostatnie sprawdzenie</th><th>Czas</th><th>ONT online</th><th>Błąd</th></tr></thead><tbody>
         ${r.olts.map(o => `<tr class="nohover">
           <td>${esc(o.name)}</td><td>${o.enabled ? "włączony" : '<span class="muted">wyłączony</span>'}</td>
           <td class="mono">${dash(o.lastCheck)}</td><td class="num">${o.lastCheck ? (o.checkMs / 1000).toFixed(1) + " s" : ""}</td>
           <td class="num">${o.onts ? `${o.online} / ${o.onts}` : ""}</td>
           <td class="desc" style="color:var(--bad)">${o.lastError ? esc(o.lastError) + (o.failures > 1 ? ` (${o.failures}× z rzędu)` : "") : ""}</td></tr>`).join("")}
       </tbody></table>`;
+    labelCells(el);
     el.querySelectorAll("tr[data-olt]").forEach(tr => tr.addEventListener("click", () => openOnt(tr.dataset.olt, tr.dataset.if, tr.dataset.id)));
     $("#al-days").addEventListener("change", () => load().catch(showErr));
     $("#al-test").addEventListener("click", async () => {
@@ -1514,7 +1581,7 @@ async function renderAlarms() {
 
 async function route() {
   const g = ++viewGen;
-  closeOnt();
+  hideOnt();
   $("#nav-alarms").classList.remove("active");
   updateAlarmBadge();
   const h = location.hash.replace(/^#/, "").split("?")[0];
