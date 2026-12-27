@@ -82,11 +82,7 @@
     }
   },
   "Ui": {
-    "DesktopPaths": [
-      "/olt/*/unused",
-      "/olt/*/diag",
-      "/alarms"
-    ],
+    "DesktopPaths": [],
     "DesktopWidth": 1200
   }
 }

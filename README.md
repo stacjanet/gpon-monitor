@@ -32,6 +32,8 @@ Aplikacja ASP.NET Core 8 do podglądu pracy OLT Huawei MA5800 i MA5600(T) oraz p
   głównego”). Wymaga HTTPS. Ikony: `wwwroot/icons/` (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`,
   `apple-touch-icon.png`, `favicon-32.png`) – podmień pliki, zachowując nazwy i rozmiary. Nazwa i kolory:
   `wwwroot/manifest.webmanifest`. Kontrola HTTPS za proxy: `/api/pwa-check` (ma być `"secure": true`).
+- **Układ na telefon**: na wąskim ekranie tabele zmieniają się w karty, zakładki przewija się w bok, karta ONT zajmuje
+  cały ekran, a „wstecz” ją zamyka. Wartości z wykresów odczytuje się palcem.
 - **Widok komputerowy na wybranych podstronach**: sekcja `Ui.DesktopPaths` w `devicesconfiguration.json` (bez
   restartu). Na tych podstronach viewport ma `width=1200` (`Ui.DesktopWidth`), na pozostałych
   `width=device-width, initial-scale=1`. Zoom gestem działa wszędzie.
@@ -141,14 +143,18 @@ przyciski akcji dla danego OLT się nie pokazują, a API je odrzuca.
 **Widok komputerowy** – sekcja `Ui`:
 
 ```json
-"Ui": { "DesktopPaths": [ "/olt/*/unused", "/olt/*/diag", "/alarms" ], "DesktopWidth": 1200 }
+"Ui": { "DesktopPaths": [ "/olt/*/diag" ], "DesktopWidth": 1200 }
 ```
 
 Ścieżka to część adresu po `#`, np. `https://serwer:5000/#/olt/olt1/diag` → `/olt/olt1/diag`.
 `*` – dowolny fragment jednego członu (`/olt/*/diag` = diagnostyka każdego OLT), `/*` na końcu – ta ścieżka i
 wszystko pod nią (`/olt/olt1/*` = wszystkie zakładki olt1), `**` – cokolwiek. Podstrony aplikacji: `/` (lista OLT),
 `/olt/ID` (lista ONT), `/olt/ID/autofind`, `/olt/ID/drops`, `/olt/ID/unused`, `/olt/ID/diag`, `/alarms`.
-Pusta lista `[]` = wszędzie widok telefonu.
+Pusta lista `[]` albo brak klucza = wszędzie widok telefonu
+(domyślnie od 1.12.0; program w wersji 1.11.0 i starszej potrzebuje do tego wpisu `[ "-" ]`).
+
+**Sam wygląd bez nowego programu:** `deploy/uklad-telefon.sh` podmienia `wwwroot` w `/opt/gponmonitor` i wyłącza widok
+komputerowy. Robi kopię, nie zatrzymuje usługi. Paczka: skrypt i katalog `wwwroot` obok siebie.
 
 Hash hasła do akcji:
 
@@ -165,7 +171,7 @@ Paczka `gponmonitor-linux-x64` jest samowystarczalna (nie trzeba instalować .NE
 (na systemie z sudo poprzedź je `sudo`).
 
 ```
-mkdir gponmonitor && tar xzf gponmonitor-1.11.0-linux-x64.tar.gz -C gponmonitor && cd gponmonitor
+mkdir gponmonitor && tar xzf gponmonitor-1.12.0-linux-x64.tar.gz -C gponmonitor && cd gponmonitor
 bash install.sh
 nano /opt/gponmonitor/devicesconfiguration.json        # OLT-y, community, hash hasła
 /opt/gponmonitor/GponMonitor --hash-password           # wynik wklej do Security.ActionPasswordHash
